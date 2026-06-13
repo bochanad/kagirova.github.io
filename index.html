@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kagirova | Global Sketchbook</title>
+    
+    <!-- Подключаем стили для карты Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        /* Базовые стили */
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Georgia', serif;
+            background-color: #fdfbf7;
+            color: #2c2c2c;
+            overflow-x: hidden;
+        }
+
+        header {
+            text-align: center;
+            padding: 30px 20px;
+            background-color: #fff;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            position: relative;
+            z-index: 1000;
+        }
+
+        h1 { margin: 0; font-size: 2rem; letter-spacing: 2px; text-transform: uppercase; font-weight: normal; }
+        p.subtitle { color: #666; font-family: 'Arial', sans-serif; text-transform: uppercase; font-size: 0.8rem; letter-spacing: 1px; margin-top: 5px; }
+
+        #map {
+            width: 100%;
+            height: calc(100vh - 100px);
+            z-index: 1;
+        }
+
+        /* Стили для Hover (Тултип достопримечательности) */
+        .leaflet-tooltip.custom-tooltip {
+            background: #fff;
+            border: none;
+            border-radius: 4px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.15);
+            padding: 10px;
+            text-align: center;
+        }
+        .hover-img { width: 150px; height: 100px; object-fit: cover; border-radius: 2px; margin-bottom: 5px; }
+        .hover-title { margin: 0; font-size: 1rem; font-family: 'Georgia', serif; }
+
+        /* Стили для всплывающей галереи города */
+        #gallery-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(253, 251, 247, 0.95);
+            z-index: 2000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease;
+        }
+
+        #gallery-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .gallery-content {
+            background: #fff;
+            width: 90%;
+            max-width: 1000px;
+            height: 80vh;
+            border-radius: 8px;
+            box-shadow: 0 15px 40px rgba(0,0,0,0.1);
+            overflow-y: auto;
+            position: relative;
+            padding: 40px;
+            box-sizing: border-box;
+        }
+
+        .close-btn {
+            position: absolute;
+            top: 20px; right: 20px;
+            font-size: 2rem;
+            cursor: pointer;
+            color: #999;
+            line-height: 1;
+        }
+        .close-btn:hover { color: #000; }
+
+        .city-title { text-align: center; font-size: 2.5rem; margin-top: 0; margin-bottom: 40px; border-bottom: 1px solid #eee; padding-bottom: 20px;}
+
+        /* Сетка скетчей */
+        .sketch-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 40px;
+        }
+
+        .sketch-card { text-align: center; }
+        .sketch-img { width: 100%; height: 250px; object-fit: cover; background: #eaeaea; margin-bottom: 15px; }
+        .sketch-title { font-size: 1.3rem; margin: 0 0 10px 0; }
+        .sketch-desc { font-family: 'Arial', sans-serif; font-size: 0.9rem; color: #666; line-height: 1.5; margin: 0 0 15px 0; }
+        .sketch-price { font-size: 1.2rem; color: #b5651d; margin: 0 0 15px 0; }
+        
+        .buy-btn {
+            display: inline-block; background-color: #2c2c2c; color: #fff; text-decoration: none;
+            padding: 10px 25px; font-family: 'Arial', sans-serif; text-transform: uppercase;
+            font-size: 0.8rem; letter-spacing: 1px; transition: background 0.3s;
+        }
+        .buy-btn:hover { background-color: #b5651d; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Kagirova Art</h1>
+        <p class="subtitle">My travel sketchbook</p>
+    </header>
+
+    <div id="map"></div>
+
+    <!-- Модальное окно для галереи города (изначально скрыто) -->
+    <div id="gallery-overlay">
+        <div class="gallery-content">
+            <span class="close-btn" onclick="closeGallery()">×</span>
+            <h2 class="city-title" id="gallery-city-name">City Name</h2>
+            <div class="sketch-grid" id="gallery-grid">
+                <!-- Сюда скетчи будут загружаться автоматически -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Подключаем скрипт карты Leaflet -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        var map = L.map('map').setView([30.0, 10.0], 2);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+
+        // НОВАЯ СТРУКТУРА ДАННЫХ: Группируем по городам
+        // Полная база всех ваших путешествий
+        var citiesData = [
+            // --- КАНАДА ---
+            { name: "Toronto, Canada", lat: 43.6510, lng: -79.3470, landmarkImg: "https://images.unsplash.com/photo-1517090504586-fde19ea6066f?w=300&q=80", sketches: [ { title: "CN Tower Sketch", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Montreal, Canada", lat: 45.5017, lng: -73.5673, landmarkImg: "https://images.unsplash.com/photo-1519120944692-1a8d8cfc107f?w=300&q=80", sketches: [ { title: "Old Montreal", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Calgary, Canada", lat: 51.0447, lng: -114.0719, landmarkImg: "https://images.unsplash.com/photo-1574627050519-6110f2297eb0?w=300&q=80", sketches: [ { title: "Downtown Calgary", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Banff, Canada", lat: 51.1784, lng: -115.5708, landmarkImg: "https://images.unsplash.com/photo-1503614472-8c93d56e92ce?w=300&q=80", sketches: [ { title: "Rocky Mountains", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Vancouver, Canada", lat: 49.2827, lng: -123.1207, landmarkImg: "https://images.unsplash.com/photo-1559511260-66a654ae982a?w=300&q=80", sketches: [ { title: "Stanley Park", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+
+            // --- США ---
+            { name: "New York, USA", lat: 40.7128, lng: -74.0060, landmarkImg: "https://images.unsplash.com/photo-1496442226666-8d4d0e62e6e9?w=300&q=80", sketches: [ { title: "Central Park Bench", desc: "Описание...", price: "$120", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Seattle, USA", lat: 47.6062, lng: -122.3321, landmarkImg: "https://images.unsplash.com/photo-1502175353174-a7a70e73b362?w=300&q=80", sketches: [ { title: "Pike Place Market", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "San Francisco, USA", lat: 37.7749, lng: -122.4194, landmarkImg: "https://images.unsplash.com/photo-1501594907352-04cda38ebc29?w=300&q=80", sketches: [ { title: "Golden Gate", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Los Angeles, USA", lat: 34.0522, lng: -118.2437, landmarkImg: "https://images.unsplash.com/photo-1515896769750-31548ea180d1?w=300&q=80", sketches: [ { title: "Hollywood Blvd", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+
+            // --- КОСТА-РИКА ---
+            { name: "San Jose, Costa Rica", lat: 9.9281, lng: -84.0907, landmarkImg: "https://images.unsplash.com/photo-1589828131707-16013de8f090?w=300&q=80", sketches: [ { title: "City Streets", desc: "Описание...", price: "$90", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "La Fortuna, Costa Rica", lat: 10.4715, lng: -84.6453, landmarkImg: "https://images.unsplash.com/photo-1546954316-24ba0da68dd0?w=300&q=80", sketches: [ { title: "Volcano View", desc: "Описание...", price: "$90", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+
+            // --- ЕВРОПА ---
+            { name: "Paris, France", lat: 48.8566, lng: 2.3522, landmarkImg: "https://images.unsplash.com/photo-1502602881469-4478d30129ce?w=300&q=80", sketches: [ { title: "Coffee at Le Marais", desc: "Описание...", price: "$95", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Barcelona, Spain", lat: 41.3851, lng: 2.1734, landmarkImg: "https://images.unsplash.com/photo-1583422409516-15eba53492dc?w=300&q=80", sketches: [ { title: "Sagrada Familia", desc: "Описание...", price: "$95", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Berlin, Germany", lat: 52.5200, lng: 13.4050, landmarkImg: "https://images.unsplash.com/photo-1560969184-10fe8719e047?w=300&q=80", sketches: [ { title: "Berlin Wall", desc: "Описание...", price: "$95", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Düsseldorf, Germany", lat: 51.2277, lng: 6.7735, landmarkImg: "https://images.unsplash.com/photo-1598254245642-1e0e8e97f5a5?w=300&q=80", sketches: [ { title: "Rhine River", desc: "Описание...", price: "$95", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Ghent, Belgium", lat: 51.0500, lng: 3.7167, landmarkImg: "https://images.unsplash.com/photo-1558231267-33a8c1f36402?w=300&q=80", sketches: [ { title: "Old Town", desc: "Описание...", price: "$95", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+
+            // --- БЛИЖНИЙ ВОСТОК ---
+            { name: "Istanbul, Turkey", lat: 41.0082, lng: 28.9784, landmarkImg: "https://images.unsplash.com/photo-1524231757912-21f4fe3a7200?w=300&q=80", sketches: [ { title: "Galata Tower", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Alanya, Turkey", lat: 36.5438, lng: 31.9998, landmarkImg: "https://images.unsplash.com/photo-1563299796-17596ed6b05c?w=300&q=80", sketches: [ { title: "Castle View", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Antalya, Turkey", lat: 36.8969, lng: 30.7133, landmarkImg: "https://images.unsplash.com/photo-1542052125323-e69ad37a47c2?w=300&q=80", sketches: [ { title: "Old Harbor", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Tel Aviv, Israel", lat: 32.0853, lng: 34.7818, landmarkImg: "https://images.unsplash.com/photo-1531266752426-aad472b7bbf4?w=300&q=80", sketches: [ { title: "Jaffa Port", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Jerusalem, Israel", lat: 31.7683, lng: 35.2137, landmarkImg: "https://images.unsplash.com/photo-1518349635032-15f1816e8810?w=300&q=80", sketches: [ { title: "Old City Walls", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+
+            // --- АЗИЯ (ТАИЛАНД И ДР.) ---
+            { name: "Bangkok, Thailand", lat: 13.7563, lng: 100.5018, landmarkImg: "https://images.unsplash.com/photo-1583008985160-5f2571253018?w=300&q=80", sketches: [ { title: "Tuk-Tuk Rush", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Phuket, Thailand", lat: 7.8804, lng: 98.3923, landmarkImg: "https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?w=300&q=80", sketches: [ { title: "Old Phuket Town", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Krabi, Thailand", lat: 8.0863, lng: 98.9063, landmarkImg: "https://images.unsplash.com/photo-1552465011-b4e21bf6e79a?w=300&q=80", sketches: [ { title: "Limestone Cliffs", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Hua Hin, Thailand", lat: 12.5684, lng: 99.9577, landmarkImg: "https://images.unsplash.com/photo-1560867807-69e12de1bc1a?w=300&q=80", sketches: [ { title: "Beach Sketch", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Samui, Thailand", lat: 9.5120, lng: 100.0136, landmarkImg: "https://images.unsplash.com/photo-1537237910543-5246e6a394ec?w=300&q=80", sketches: [ { title: "Island Life", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Pattaya, Thailand", lat: 12.9236, lng: 100.8731, landmarkImg: "https://images.unsplash.com/photo-1560867807-69e12de1bc1a?w=300&q=80", sketches: [ { title: "Pattaya Bay", desc: "Описание...", price: "$85", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Hong Kong", lat: 22.3193, lng: 114.1694, landmarkImg: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=300&q=80", sketches: [ { title: "Victoria Peak", desc: "Описание...", price: "$110", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Seoul, South Korea", lat: 37.5665, lng: 126.9780, landmarkImg: "https://images.unsplash.com/photo-1538485399081-7191377e8241?w=300&q=80", sketches: [ { title: "Bukchon Hanok", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Busan, South Korea", lat: 35.1796, lng: 129.0756, landmarkImg: "https://images.unsplash.com/photo-1596706037626-d62153594cd2?w=300&q=80", sketches: [ { title: "Gamcheon Village", desc: "Описание...", price: "$100", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Kuala Lumpur, Malaysia", lat: 3.1390, lng: 101.6869, landmarkImg: "https://images.unsplash.com/photo-1510931189332-92e106977465?w=300&q=80", sketches: [ { title: "Petronas Towers", desc: "Описание...", price: "$90", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Langkawi, Malaysia", lat: 6.3500, lng: 99.8000, landmarkImg: "https://images.unsplash.com/photo-1555026992-054593798547?w=300&q=80", sketches: [ { title: "Cable Car View", desc: "Описание...", price: "$90", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Singapore", lat: 1.3521, lng: 103.8198, landmarkImg: "https://images.unsplash.com/photo-1525625293386-3f8f99389edd?w=300&q=80", sketches: [ { title: "Gardens by the Bay", desc: "Описание...", price: "$120", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Hanoi, Vietnam", lat: 21.0285, lng: 105.8542, landmarkImg: "https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=300&q=80", sketches: [ { title: "Old Quarter", desc: "Описание...", price: "$80", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Da Nang, Vietnam", lat: 16.0544, lng: 108.2022, landmarkImg: "https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=300&q=80", sketches: [ { title: "Golden Bridge", desc: "Описание...", price: "$80", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] },
+            { name: "Taipei, Taiwan", lat: 25.0330, lng: 121.5654, landmarkImg: "https://images.unsplash.com/photo-1552993873-0ed2a210878e?w=300&q=80", sketches: [ { title: "Taipei 101", desc: "Описание...", price: "$90", img: "https://images.unsplash.com/photo-1580136608260-4ebf15facb49?w=500&q=80", link: "#" } ] },
+            { name: "Hualien, Taiwan", lat: 23.9769, lng: 121.6044, landmarkImg: "https://images.unsplash.com/photo-1574227492706-f65b24c3688a?w=300&q=80", sketches: [ { title: "Taroko Gorge", desc: "Описание...", price: "$90", img: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=500&q=80", link: "#" } ] }
+        ];
+
+        // Добавляем маркеры на карту
+        citiesData.forEach(function(city) {
+            var marker = L.marker([city.lat, city.lng]).addTo(map);
+
+            // Настройка Hover (Тултип)
+            var tooltipHTML = `
+                <img src="${city.landmarkImg}" class="hover-img" alt="${city.name}">
+                <h3 class="hover-title">${city.name}</h3>
+            `;
+            marker.bindTooltip(tooltipHTML, {
+                direction: 'top', 
+                className: 'custom-tooltip',
+                offset: [0, -10]
+            });
+
+            // Настройка Клика (Открыть галерею)
+            marker.on('click', function() {
+                openGallery(city);
+            });
+        });
+
+        // Функции для работы с галереей
+        var overlay = document.getElementById('gallery-overlay');
+        var cityNameEl = document.getElementById('gallery-city-name');
+        var gridEl = document.getElementById('gallery-grid');
+
+        function openGallery(city) {
+            cityNameEl.textContent = city.name;
+            gridEl.innerHTML = ""; // Очищаем старые скетчи
+
+            // Генерируем карточки скетчей для выбранного города
+            city.sketches.forEach(function(sketch) {
+                var card = document.createElement('div');
+                card.className = 'sketch-card';
+                card.innerHTML = `
+                    <img src="${sketch.img}" class="sketch-img" alt="${sketch.title}">
+                    <h3 class="sketch-title">${sketch.title}</h3>
+                    <p class="sketch-desc">${sketch.desc}</p>
+                    <p class="sketch-price">${sketch.price}</p>
+                    <a href="${sketch.link}" class="buy-btn" target="_blank">Purchase</a>
+                `;
+                gridEl.appendChild(card);
+            });
+
+            overlay.classList.add('active');
+        }
+
+        function closeGallery() {
+            overlay.classList.remove('active');
+        }
+    </script>
+</body>
+</html>
